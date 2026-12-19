@@ -1,0 +1,9 @@
+{
+  "name": "pawfund-studio",
+  "version": "1.0.0",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test:parity": "node tests/parity_test.mjs"
+  }
+}

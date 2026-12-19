@@ -1,0 +1,46 @@
+{
+  "schema_version": "1.0.0",
+  "created_utc": "2026-12-19T09:34:22.273638+00:00",
+  "notebook_url": "https://www.kaggle.com/code/waleedahme/pawfund-studio-ml-engine",
+  "seed": 42,
+  "model_a": {
+    "target": "AdoptionSpeed == 4 (not adopted within 100 days)",
+    "type": "calibrated_logistic",
+    "feature_order": ["IsCat", "AgeLog", "IsSenior", "IsBaby", "GenderMale", "GenderFemale", "MaturitySize", "FurLength", "VaccinatedYes", "DewormedYes", "SterilizedYes", "HealthInjury", "QuantityLog", "FeeLog", "FeeZero", "PhotoAmtLog", "NoPhoto", "HasVideo", "DescLenLog", "HasDesc", "State_41326", "State_41401", "State_41327", "State_41336", "State_41330", "State_41332", "Breed_307", "Breed_266", "Breed_265", "Breed_299", "Breed_264", "Breed_292", "Breed_285", "Breed_141"],
+    "top_states": ["41326", "41401", "41327", "41336", "41330", "41332"],
+    "top_breeds": ["307", "266", "265", "299", "264", "292", "285", "141"],
+    "mean": [0.45761355, 1.78497533, 0.0394184, 0.53038084, 0.36923898, 0.48535983, 1.86200227, 1.46748483, 0.39338358, 0.56006136, 0.20682985, 0.03434936, 0.86209106, 0.67931327, 0.84459414, 1.40397999, 0.02274395, 0.03828453, 5.34387316, 0.99246315, 0.58120456, 0.25645301, 0.05622624, 0.03381578, 0.02801307, 0.01687454, 0.39531781, 0.24237978, 0.08390582, 0.02281064, 0.01974255, 0.01760822, 0.01474021, 0.01367305],
+    "std": [0.49820015, 1.02007578, 0.19458825, 0.49907615, 0.48259875, 0.49978562, 0.54794065, 0.59904985, 0.4885007, 0.49637952, 0.40503243, 0.18212491, 0.35582217, 1.65396201, 0.36229115, 0.5885111, 0.14908608, 0.19188233, 1.07735905, 0.08648726, 0.49336175, 0.43667478, 0.23035809, 0.18075473, 0.16501012, 0.12880136, 0.48891885, 0.42852284, 0.27724653, 0.14929943, 0.13911426, 0.1315225, 0.12051115, 0.11612965],
+    "intercept": -1.12445833,
+    "coefficients": [0.65090369, 0.45985465, -0.12243774, -0.38799775, -0.03720523, 0.04143704, -0.04924632, -0.13227453, 0.04653869, -0.11393694, 0.12525986, 0.06294717, 0.3111061, 0.18468148, 0.04889411, -0.20850359, 0.17496915, -0.01961507, -0.13031414, 0.00180036, -0.40102712, -0.23468808, -0.08377626, -0.17339139, -0.08279128, -0.01153362, 0.86688123, -0.03438226, -0.00427747, -0.01652947, -0.07933243, -0.11483378, -0.13426551, 0.04060967],
+    "calibration": {"method": "platt", "a": 0.94442187, "b": -0.05894375},
+    "tiers": {"high": 0.4298, "medium": 0.2307},
+    "metrics": {
+      "prevalence_baseline_pr_auc": 0.2799,
+      "roc_auc": 0.7374,
+      "pr_auc": 0.5212,
+      "brier": 0.1719,
+      "precision_at_10pct": 0.6331,
+      "recall_at_10pct": 0.2261,
+      "lift_at_10pct": 2.26,
+      "challenger_lgbm_roc_auc": 0.7452,
+      "challenger_lgbm_pr_auc": 0.5249
+    }
+  },
+  "model_b": {
+    "target": "Pawpularity (1-100)",
+    "type": "ridge",
+    "flag_order": ["Subject Focus", "Eyes", "Face", "Near", "Action", "Accessory", "Group", "Collage", "Human", "Occlusion", "Info", "Blur"],
+    "intercept": 37.38900871,
+    "coefficients": [-1.08728224, -2.38790839, 2.35395571, 0.45713577, -0.27974818, 1.19029749, 1.20567984, 0.37661166, 0.35889449, -0.06383024, -0.6932055, -3.62855342],
+    "clip": [1.0, 100.0],
+    "metrics": {
+      "mean_baseline_rmse": 20.5919,
+      "ridge_rmse": 20.5941,
+      "ridge_mae": 15.423,
+      "ridge_spearman": 0.0207
+    },
+    "coach_note": "Assisted self-assessment; flag deltas are model-estimated associations, not causal guarantees."
+  },
+  "checksum_sha256": "14051f2f9635f367"
+}
