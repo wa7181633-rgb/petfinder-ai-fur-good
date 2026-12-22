@@ -247,7 +247,7 @@
 </head>
 <body>
   <div class="disclosure-bar">
-    <strong>PILOT PROTOTYPE · DEMO CHECKOUT (NO CHARGE)</strong> — Browser-native ML exported from Public Kaggle Notebook (SHA-256: <span id="topChecksum">14051f2f9635f367</span>) · Zero PetFinder.my scraping · $0.00 hosting &amp; inference
+    <strong>PILOT PROTOTYPE · DEMO CHECKOUT (NO CHARGE)</strong> — Browser-native ML exported from Public Kaggle Notebook (SHA-256: <span id="topChecksum">f18d26442bfc4515</span>) · Zero PetFinder.my scraping · $0.00 hosting &amp; inference
   </div>
 
   <header>
@@ -350,7 +350,7 @@
 
         <div class="card">
           <h2>Model A Output: Slow-Adoption Risk</h2>
-          <p class="small">Predicts calibrated probability of <code>AdoptionSpeed == 4</code> (not adopted within 100 days). Trained on 14,993 official profiles via 5-Fold RescuerID StratifiedGroupKFold (<strong>2.26x Lift@10%</strong>).</p>
+          <p class="small">Predicts calibrated probability of <code>AdoptionSpeed == 4</code> (not adopted within 100 days) using a browser-native <strong>75-tree Platt-Calibrated Compact LightGBM</strong> (46 tabular + description features; 5-Fold RescuerID GroupCV: <strong>ROC-AUC 0.7437, Brier 0.1707, 2.22x Lift@10%</strong>).</p>
 
           <div class="kpi-box">
             <div class="small">Calibrated Slow-Adoption Risk</div>
@@ -378,29 +378,30 @@
     <section id="tab-coach" class="panel">
       <div class="grid-2">
         <div class="card">
-          <h2>Assisted 12-Point Composition Checklist (Model B)</h2>
-          <p class="small">Optionally preview a pet photo locally (never uploaded to any server; max 10 MB) and check the 12 official Pawpularity composition flags below.</p>
-          <label>Optional Local Photo Preview (stays in your browser)
+          <h2>Browser Pixel-CV + 12-Point Photo Coach (Model B v2)</h2>
+          <p class="small">Select a pet photo locally (<strong>100% client-side HTML5 Canvas</strong>, never uploaded; max 10 MB) to extract 8 real image-quality metrics (sharpness, exposure, contrast, center focus, saturation) and combine them with the 12 Pawpularity flags.</p>
+          <label>Local Pet Photo Analysis (stays in your browser)
             <input type="file" id="photoInput" accept="image/*" />
           </label>
           <p id="photoErr" class="small" style="color:var(--red);"></p>
           <img id="photoPreview" alt="Local pet photo preview" style="display:none; max-width:100%; max-height:220px; border-radius:8px; margin-top:8px; object-fit:cover;" />
+          <div id="pixelMetricsBox" class="callout teal" style="display:none; margin-top:10px;"></div>
 
           <div id="flagsContainer" class="flags-grid"></div>
         </div>
 
         <div class="card">
-          <h2>Composition Score &amp; Suggestions</h2>
+          <h2>Pixel-CV + Composition Score &amp; Suggestions</h2>
           <div class="kpi-box">
-            <div class="small">Model-Estimated Pawpularity (1–100)</div>
+            <div class="small">Model B v2 Pawpularity (1–100 · 60-Tree Compact LightGBM)</div>
             <div class="kpi-val" id="outScoreB">--</div>
-            <span class="badge med">Assisted Self-Assessment</span>
+            <span id="badgeModeB" class="badge std">Default Pixel Profile + 12 Flags</span>
           </div>
           <h3>Top Suggested Photo Improvements</h3>
           <ul id="outCoachList" class="small" style="padding-left:18px;"></ul>
 
           <div class="callout">
-            <strong>Scientific Honesty Disclosure:</strong> Trained on 9,912 official records, binary composition flags alone yield <code>Ridge RMSE = 20.5941</code> vs. <code>Mean Baseline = 20.5919</code> (<code>Spearman = 0.0207</code>). Therefore, Model B is strictly an <strong>assisted directional checklist</strong> (e.g., avoiding <code>Blur -3.63</code> and keeping <code>Face +2.35</code> clear)—not an automated computer-vision predictor or causal guarantee. Test improvements with an A/B photo update.
+            <strong>Scientific Honesty &amp; v2 Upgrade:</strong> Trained on 9,912 official pet photos (5-Fold CV), adding 8 real <code>128x128</code> pixel-CV features to the 12 flags improved Model B from <code>20.5919</code> (v1 Ridge / Mean Baseline) to <strong><code>RMSE = 20.5121</code></strong> (<code>MAE = 15.3772</code>, <code>Spearman = 0.0789</code>) at <strong>$0.00</strong> browser inference. It provides lightweight photo-quality guidance—not a cloud deep-CNN aesthetic guarantee.
           </div>
         </div>
       </div>
@@ -469,17 +470,24 @@
     <section id="tab-modelcard" class="panel">
       <div class="grid-2">
         <div class="card">
-          <h2>Auditable Model Card</h2>
-          <p class="small">Weights exported verbatim from Public Kaggle Notebook <code>pawfund-studio-ml-engine</code> (SHA-256: <code id="cardChecksum">14051f2f9635f367</code>). Automated Node.js parity test verified Python-vs-JS error: <code>4.757e-11</code> (Model A) and <code>7.105e-15</code> (Model B).</p>
+          <h2>Auditable Model Card (v2.0.0)</h2>
+          <p class="small">Weights exported verbatim from Public Kaggle Notebook <code>pawfund-studio-ml-engine</code> v3 (SHA-256: <code id="cardChecksum">f18d26442bfc4515</code>, 75.7 kB total). Automated <code>npm run test:parity</code> verified Python-vs-JS max error across 100 real vectors: <code>9.61e-10</code> (Model A) and <code>2.842e-14</code> (Model B).</p>
           <table>
-            <thead><tr><th>Metric (Model A — 5-Fold RescuerID GroupCV)</th><th>Value</th></tr></thead>
+            <thead><tr><th>Model A Ablation (5-Fold RescuerID GroupCV)</th><th>ROC-AUC</th><th>PR-AUC</th><th>Brier</th></tr></thead>
             <tbody>
-              <tr><td>Prevalence Baseline PR-AUC</td><td>0.2799</td></tr>
-              <tr><td>Calibrated Logistic PR-AUC (Exported)</td><td><strong>0.5212</strong></td></tr>
-              <tr><td>Calibrated Logistic ROC-AUC (Exported)</td><td><strong>0.7374</strong></td></tr>
-              <tr><td>Notebook LightGBM Challenger ROC-AUC / PR-AUC</td><td>0.7452 / 0.5249</td></tr>
-              <tr><td>Brier Score (Platt Calibrated)</td><td>0.1719</td></tr>
-              <tr><td>Top-10% Triage Precision / Recall / Lift</td><td><strong>63.31% / 22.61% / 2.26x</strong></td></tr>
+              <tr><td>Prevalence Baseline</td><td>0.5000</td><td>0.2799</td><td>0.2016</td></tr>
+              <tr><td>v1 Logistic (34 Tabular)</td><td>0.7388</td><td>0.5236</td><td>0.1715</td></tr>
+              <tr><td>v2 Logistic (+Text +Interactions)</td><td>0.7357</td><td>0.5195</td><td>0.1724</td></tr>
+              <tr><td><strong>v2 Compact LightGBM (75 Trees, Exported)</strong></td><td><strong>0.7437</strong></td><td><strong>0.5234</strong></td><td><strong>0.1707</strong></td></tr>
+            </tbody>
+          </table>
+          <table>
+            <thead><tr><th>Model B Ablation (5-Fold CV, 9,912 Photos)</th><th>RMSE</th><th>MAE</th><th>Spearman</th></tr></thead>
+            <tbody>
+              <tr><td>Mean Baseline</td><td>20.5919</td><td>15.4273</td><td>-0.0127</td></tr>
+              <tr><td>v1 12-Flag Ridge</td><td>20.5919</td><td>15.4218</td><td>0.0201</td></tr>
+              <tr><td>v2 Pixel-CV + 12-Flag Ridge</td><td>20.5184</td><td>15.3797</td><td>0.0832</td></tr>
+              <tr><td><strong>v2 Pixel-CV + 12-Flag Compact LightGBM</strong></td><td><strong>20.5121</strong></td><td><strong>15.3772</strong></td><td><strong>0.0789</strong></td></tr>
             </tbody>
           </table>
         </div>
@@ -498,11 +506,11 @@
   </main>
 
   <footer>
-    PawFund Studio · Built for PetFinder.my — AI Fur Good (Kaggle Hackathon) · Code: MIT License · Writeup: CC BY 4.0 · Model Checksum: <code>14051f2f9635f367</code>
+    PawFund Studio · Built for PetFinder.my — AI Fur Good (Kaggle Hackathon) · Code: MIT License · Writeup: CC BY 4.0 · Model Checksum: <code>f18d26442bfc4515</code>
   </footer>
 
   <script type="module">
-    import { validateIntake, buildModelAVector, predictModelAFromVector, predictModelBFromFlags } from "./js/inference.js";
+    import { validateIntake, buildModelAVector, predictModelAFromVector, predictModelB, extractPixelFeaturesFromRGBA } from "./js/inference.js";
 
     let WEIGHTS = null;
     const seenHashes = new Set();
@@ -720,20 +728,28 @@
       scoreModelB();
     }
 
+    let currentPixelFeatures = null;
+
     function scoreModelB() {
       if (!WEIGHTS) return;
       const cbs = Array.from(document.querySelectorAll("#flagsContainer input[type=checkbox]"));
       const vec = cbs.map((cb) => (cb.checked ? 1 : 0));
-      const res = predictModelBFromFlags(vec, WEIGHTS.model_b);
+      const res = predictModelB(vec, currentPixelFeatures, WEIGHTS.model_b);
       document.getElementById("outScoreB").textContent = `${res.score.toFixed(1)} / 100`;
+      const modeBadge = document.getElementById("badgeModeB");
+      if (modeBadge) {
+        modeBadge.textContent = currentPixelFeatures
+          ? "Live 128×128 Pixel-CV + 12 Flags Active"
+          : "Default Pixel Profile + 12 Flags (Upload photo for live CV)";
+      }
       const ul = document.getElementById("outCoachList");
       ul.innerHTML = "";
       if (!res.topRecommendations.length) {
-        ul.innerHTML = "<li>Composition checklist looks clean! Test with an A/B photo update on your listing.</li>";
+        ul.innerHTML = "<li>Composition &amp; pixel quality look clean! Test with an A/B photo update on your listing.</li>";
       } else {
         res.topRecommendations.forEach((r) => {
           const li = document.createElement("li");
-          li.textContent = `${r.action} (model-estimated association: +${r.estimatedDelta} pts)`;
+          li.textContent = `${r.action} (estimated lift: +${r.estimatedDelta} pts)`;
           ul.appendChild(li);
         });
       }
@@ -743,12 +759,36 @@
       const file = e.target.files?.[0];
       const err = document.getElementById("photoErr");
       const img = document.getElementById("photoPreview");
+      const pxBox = document.getElementById("pixelMetricsBox");
       err.textContent = "";
-      if (!file) { img.style.display = "none"; return; }
+      if (!file) {
+        img.style.display = "none";
+        pxBox.style.display = "none";
+        currentPixelFeatures = null;
+        scoreModelB();
+        return;
+      }
       if (!file.type.startsWith("image/")) { err.textContent = "Unsupported file type. Please choose a JPG/PNG image."; img.style.display = "none"; return; }
       if (file.size > 10 * 1024 * 1024) { err.textContent = "Image exceeds 10 MB browser limit. Please choose a smaller photo."; img.style.display = "none"; return; }
       const url = URL.createObjectURL(file);
-      img.onload = () => { img.style.display = "block"; URL.revokeObjectURL(url); };
+      img.onload = () => {
+        img.style.display = "block";
+        try {
+          const off = document.createElement("canvas");
+          off.width = 128;
+          off.height = 128;
+          const octx = off.getContext("2d");
+          octx.drawImage(img, 0, 0, 128, 128);
+          const rgba = octx.getImageData(0, 0, 128, 128).data;
+          currentPixelFeatures = extractPixelFeaturesFromRGBA(rgba, img.naturalWidth, img.naturalHeight, 128);
+          pxBox.style.display = "block";
+          pxBox.textContent = `Live Pixel-CV (${img.naturalWidth}×${img.naturalHeight}): Sharpness ${currentPixelFeatures.ImgLaplacianVarLog.toFixed(2)} · Brightness ${(currentPixelFeatures.ImgMeanLuma * 100).toFixed(0)}% · Contrast ${(currentPixelFeatures.ImgStdLuma * 100).toFixed(0)}% · Center Focus ${currentPixelFeatures.ImgCenterSharpRatio.toFixed(2)}x · Saturation ${(currentPixelFeatures.ImgMeanSat * 100).toFixed(0)}%`;
+          scoreModelB();
+        } catch (ex) {
+          err.textContent = `Could not extract pixel features (${ex.message}).`;
+        }
+        URL.revokeObjectURL(url);
+      };
       img.onerror = () => { err.textContent = "Could not decode image file (corrupt or unsupported format)."; img.style.display = "none"; };
       img.src = url;
     });
@@ -827,7 +867,7 @@
         ctx.fillText(line, 40, 204 + idx * 20);
       });
 
-      const checksum = WEIGHTS?.checksum_sha256 || "14051f2f9635f367";
+      const checksum = WEIGHTS?.checksum_sha256 || "f18d26442bfc4515";
       ctx.fillStyle = "#e6f1f4";
       ctx.fillRect(40, 254, 520, 64);
       ctx.fillStyle = "#0f4c5c";
