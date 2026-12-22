@@ -1,7 +1,8 @@
 /**
- * PawFund Studio - Pure Browser Inference Engine (Zero Backend / Zero API Cost)
- * Mirrors the exact mathematical pipeline exported by the Public Kaggle Notebook
- * (`pawfund-studio-ml-engine`). Verified by `tests/parity_test.mjs` (< 1e-6 diff).
+ * PawFund Studio v2.0.0 - Pure Browser-Native ML Inference Engine
+ * Zero Backend / Zero API Cost ($0.00 hosting & inference).
+ * Mirrors the exact Compact LightGBM JSON-tree & 128x128 Pixel-CV pipeline
+ * exported by Public Kaggle Notebook `pawfund-studio-ml-engine` (Version 3).
  */
 
 export const INTAKE_LIMITS = Object.freeze({
@@ -83,6 +84,7 @@ export function validateIntake(raw) {
     videoAmt: parsedNums.videoAmt ?? 0,
     state: String(raw?.state ?? "other"),
     breed1: String(raw?.breed1 ?? "other"),
+    breed2: String(raw?.breed2 ?? "0"),
     description,
   };
 
@@ -95,12 +97,56 @@ export function validateIntake(raw) {
   };
 }
 
+const LEXICON_PATTERNS = {
+  KwUrgent: /\b(urgent|asap|emergency|immediately|rescue|stray|abandoned|dumped)\b/i,
+  KwMedical: /\b(vet|clinic|injury|injured|sick|treatment|surgery|dental|medication|foster|recovering)\b/i,
+  KwFriendly: /\b(friendly|gentle|playful|sweet|affectionate|loving|calm|cute|adorable|active)\b/i,
+  KwTrained: /\b(litter|toilet|house|potty|trained|obedient|indoor|leash)\b/i,
+  KwContact: /\b(whatsapp|call|sms|pm|contact|01\d|email|fb|facebook)\b/i,
+};
+
+export function extractTextSignals(desc) {
+  const sClean = String(desc ?? "").trim();
+  const words = sClean ? sClean.split(/\s+/).filter(Boolean) : [];
+  const nChars = Math.min(2000, sClean.length);
+  const nWords = words.length;
+  let nExclam = 0;
+  let alphaTotal = 0;
+  let upperTotal = 0;
+  for (let i = 0; i < sClean.length; i++) {
+    const ch = sClean[i];
+    if (ch === "!") nExclam++;
+    if (/[A-Za-z]/.test(ch)) {
+      alphaTotal++;
+      if (ch >= "A" && ch <= "Z") upperTotal++;
+    }
+  }
+  nExclam = Math.min(20, nExclam);
+  const upperRatio = alphaTotal > 0 ? Math.min(1.0, upperTotal / alphaTotal) : 0.0;
+
+  const out = {
+    DescLenLog: Math.log1p(nChars),
+    HasDesc: nChars > 10 ? 1.0 : 0.0,
+    DescWordLog: Math.log1p(nWords),
+    DescExclamLog: Math.log1p(nExclam),
+    DescUpperRatio: upperRatio,
+  };
+  for (const [k, re] of Object.entries(LEXICON_PATTERNS)) {
+    out[k] = re.test(sClean) ? 1.0 : 0.0;
+  }
+  return out;
+}
+
 export function buildModelAVector(input, modelA) {
   const age = Math.min(240, Math.max(0, Number(input.age ?? 0)));
   const fee = Math.min(2000, Math.max(0, Number(input.fee ?? 0)));
   const qty = Math.min(20, Math.max(1, Number(input.quantity ?? 1)));
   const photoAmt = Math.min(30, Math.max(0, Number(input.photoAmt ?? 0)));
-  const descLen = Math.min(2000, Math.max(0, String(input.description ?? "").length));
+  const videoAmt = Math.min(10, Math.max(0, Number(input.videoAmt ?? 0)));
+  const vax = Number(input.vaccinated) === 1 ? 1.0 : 0.0;
+  const deworm = Number(input.dewormed) === 1 ? 1.0 : 0.0;
+  const steril = Number(input.sterilized) === 1 ? 1.0 : 0.0;
+  const breed2 = String(input.breed2 ?? "0");
 
   const map = {
     IsCat: Number(input.type) === 2 ? 1.0 : 0.0,
@@ -111,18 +157,21 @@ export function buildModelAVector(input, modelA) {
     GenderFemale: Number(input.gender) === 2 ? 1.0 : 0.0,
     MaturitySize: Math.min(4, Math.max(1, Number(input.maturitySize ?? 2))),
     FurLength: Math.min(3, Math.max(1, Number(input.furLength ?? 2))),
-    VaccinatedYes: Number(input.vaccinated) === 1 ? 1.0 : 0.0,
-    DewormedYes: Number(input.dewormed) === 1 ? 1.0 : 0.0,
-    SterilizedYes: Number(input.sterilized) === 1 ? 1.0 : 0.0,
+    VaccinatedYes: vax,
+    DewormedYes: deworm,
+    SterilizedYes: steril,
+    MedicalCareCount: vax + deworm + steril,
     HealthInjury: Number(input.health ?? 1) > 1 ? 1.0 : 0.0,
     QuantityLog: Math.log1p(qty),
     FeeLog: Math.log1p(fee),
     FeeZero: fee === 0 ? 1.0 : 0.0,
+    FeePerPetLog: Math.log1p(fee / qty),
     PhotoAmtLog: Math.log1p(photoAmt),
+    PhotosPerPetLog: Math.log1p(photoAmt / qty),
     NoPhoto: photoAmt === 0 ? 1.0 : 0.0,
-    HasVideo: Number(input.videoAmt ?? 0) > 0 ? 1.0 : 0.0,
-    DescLenLog: Math.log1p(descLen),
-    HasDesc: descLen > 10 ? 1.0 : 0.0,
+    HasVideo: videoAmt > 0 ? 1.0 : 0.0,
+    HasSecondBreed: !["0", "", "nan", "None"].includes(breed2) ? 1.0 : 0.0,
+    ...extractTextSignals(input.description),
   };
 
   const stateStr = String(input.state ?? "");
@@ -149,40 +198,86 @@ const FEATURE_LABELS = Object.freeze({
   VaccinatedYes: "Vaccinated",
   DewormedYes: "Dewormed",
   SterilizedYes: "Sterilized",
+  MedicalCareCount: "Medical Care Completeness",
   HealthInjury: "Health / Injury Status",
   QuantityLog: "Litter / Group Quantity",
   FeeLog: "Adoption Fee",
   FeeZero: "Zero Adoption Fee",
+  FeePerPetLog: "Fee Per Pet",
   PhotoAmtLog: "Number of Photos",
+  PhotosPerPetLog: "Photos Per Pet",
   NoPhoto: "Zero Photos Uploaded",
   HasVideo: "Video Uploaded",
-  DescLenLog: "Description Detail",
+  HasSecondBreed: "Mixed / Second Breed",
+  DescLenLog: "Description Length",
   HasDesc: "Has Description",
+  DescWordLog: "Description Word Count",
+  DescExclamLog: "Description Exclamations",
+  DescUpperRatio: "Uppercase Emphasis",
+  KwUrgent: "Urgent / Stray Keywords",
+  KwMedical: "Medical / Foster Keywords",
+  KwFriendly: "Friendly / Playful Keywords",
+  KwTrained: "House / Litter Trained",
+  KwContact: "Direct Contact Info",
 });
 
-export function predictModelAFromVector(xVec, modelA) {
-  let z = modelA.intercept;
-  const contributions = [];
-  for (let i = 0; i < xVec.length; i++) {
-    const std = modelA.std[i] === 0 ? 1.0 : modelA.std[i];
-    const scaled = (xVec[i] - modelA.mean[i]) / std;
-    const contrib = scaled * modelA.coefficients[i];
-    z += contrib;
-    const fname = modelA.feature_order[i];
-    contributions.push({
-      feature: fname,
-      label: FEATURE_LABELS[fname] || fname.replace("_", " "),
-      contribution: contrib,
-    });
+export function evalPrunedTree(node, xVec) {
+  let cur = node;
+  while (cur.f !== undefined) {
+    cur = xVec[cur.f] <= cur.t ? cur.l : cur.r;
   }
+  return Number(cur.v);
+}
+
+/**
+ * Evaluates Compact LightGBM JSON trees + Platt calibration (v2)
+ * and computes exact tree-split path attribution for live explainability.
+ */
+export function predictModelAFromVector(xVec, modelA) {
+  let z = 0.0;
+  const featureContrib = new Array(xVec.length).fill(0.0);
+
+  if (modelA.trees && modelA.trees.length > 0) {
+    for (let t = 0; t < modelA.trees.length; t++) {
+      let cur = modelA.trees[t];
+      const pathFeatures = [];
+      while (cur.f !== undefined) {
+        pathFeatures.push(cur.f);
+        cur = xVec[cur.f] <= cur.t ? cur.l : cur.r;
+      }
+      const leaf = Number(cur.v);
+      z += leaf;
+      if (pathFeatures.length > 0) {
+        const share = leaf / pathFeatures.length;
+        for (let k = 0; k < pathFeatures.length; k++) {
+          featureContrib[pathFeatures[k]] += share;
+        }
+      }
+    }
+  } else {
+    // Backwards compatibility with v1 linear schema
+    z = modelA.intercept;
+    for (let i = 0; i < xVec.length; i++) {
+      const std = modelA.std[i] === 0 ? 1.0 : modelA.std[i];
+      const contrib = ((xVec[i] - modelA.mean[i]) / std) * modelA.coefficients[i];
+      z += contrib;
+      featureContrib[i] = contrib;
+    }
+  }
+
   const calibratedLogit = modelA.calibration.a * z + modelA.calibration.b;
   const prob = 1.0 / (1.0 + Math.exp(-calibratedLogit));
   let tier = "Standard";
   if (prob >= modelA.tiers.high) tier = "High Urgency";
   else if (prob >= modelA.tiers.medium) tier = "Medium Urgency";
 
-  contributions.sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution));
-  const topDrivers = contributions.slice(0, 4).map((d) => ({
+  const drivers = modelA.feature_order.map((fname, idx) => ({
+    feature: fname,
+    label: FEATURE_LABELS[fname] || fname.replace("_", " "),
+    contribution: featureContrib[idx],
+  }));
+  drivers.sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution));
+  const topDrivers = drivers.slice(0, 4).map((d) => ({
     feature: d.feature,
     label: d.label,
     contribution: Number(d.contribution.toFixed(4)),
@@ -192,27 +287,173 @@ export function predictModelAFromVector(xVec, modelA) {
   return { prob, tier, rawLogit: z, topDrivers };
 }
 
-export function predictModelBFromFlags(flagVec, modelB) {
-  let score = modelB.intercept;
-  for (let i = 0; i < flagVec.length; i++) {
-    score += Number(flagVec[i] ? 1 : 0) * modelB.coefficients[i];
+/**
+ * Default neutral pixel-CV profile used when no photo is uploaded yet in Tab 2.
+ */
+export const DEFAULT_PIXEL_FEATURES = Object.freeze({
+  ImgLogArea: Math.log1p(640 * 480),
+  ImgAspectRatio: 640 / 480,
+  ImgIsPortrait: 0.0,
+  ImgMeanLuma: 0.48,
+  ImgStdLuma: 0.24,
+  ImgLaplacianVarLog: 3.1,
+  ImgCenterSharpRatio: 1.05,
+  ImgMeanSat: 0.28,
+});
+
+/**
+ * Computes the exact 8 real pixel-level CV features on a 128x128 RGBA buffer
+ * (from HTML5 Canvas `ctx.getImageData(0, 0, 128, 128)`), matching Python PIL/NumPy math.
+ */
+export function extractPixelFeaturesFromRGBA(rgba, origWidth, origHeight, size = 128) {
+  const n = size * size;
+  const luma = new Float64Array(n);
+  let sumLuma = 0.0;
+  let sumSat = 0.0;
+
+  for (let i = 0; i < n; i++) {
+    const off = i * 4;
+    const r = rgba[off] / 255.0;
+    const g = rgba[off + 1] / 255.0;
+    const b = rgba[off + 2] / 255.0;
+    const y = 0.299 * r + 0.587 * g + 0.114 * b;
+    luma[i] = y;
+    sumLuma += y;
+
+    const cmax = Math.max(r, g, b);
+    const cmin = Math.min(r, g, b);
+    sumSat += cmax > 1e-6 ? (cmax - cmin) / cmax : 0.0;
+  }
+
+  const meanLuma = sumLuma / n;
+  const meanSat = sumSat / n;
+  let varLuma = 0.0;
+  for (let i = 0; i < n; i++) {
+    const d = luma[i] - meanLuma;
+    varLuma += d * d;
+  }
+  const stdLuma = Math.sqrt(varLuma / n);
+
+  // 4-neighbor discrete Laplacian on interior (size-2) x (size-2)
+  const inner = size - 2;
+  const lapCount = inner * inner;
+  const lap = new Float64Array(lapCount);
+  let sumLap = 0.0;
+  let idx = 0;
+  for (let y = 1; y < size - 1; y++) {
+    for (let x = 1; x < size - 1; x++) {
+      const val =
+        luma[(y - 1) * size + x] +
+        luma[(y + 1) * size + x] +
+        luma[y * size + (x - 1)] +
+        luma[y * size + (x + 1)] -
+        4.0 * luma[y * size + x];
+      lap[idx++] = val;
+      sumLap += val;
+    }
+  }
+  const meanLap = sumLap / lapCount;
+  let lapVarSum = 0.0;
+  for (let i = 0; i < lapCount; i++) {
+    const d = lap[i] - meanLap;
+    lapVarSum += d * d;
+  }
+  const lapVar = lapVarSum / lapCount;
+
+  // Center crop [31:95, 31:95] inside 126x126 laplacian grid
+  let cSum = 0.0;
+  let cCount = 0;
+  for (let y = 31; y < Math.min(95, inner); y++) {
+    for (let x = 31; x < Math.min(95, inner); x++) {
+      cSum += lap[y * inner + x];
+      cCount++;
+    }
+  }
+  const cMean = cCount > 0 ? cSum / cCount : 0.0;
+  let cVarSum = 0.0;
+  for (let y = 31; y < Math.min(95, inner); y++) {
+    for (let x = 31; x < Math.min(95, inner); x++) {
+      const d = lap[y * inner + x] - cMean;
+      cVarSum += d * d;
+    }
+  }
+  const cVar = cCount > 0 ? cVarSum / cCount : 0.0;
+  const centerRatio = Math.min(5.0, Math.max(0.0, (cVar + 1e-6) / (lapVar + 1e-6)));
+
+  const w = Math.max(1, Number(origWidth || size));
+  const h = Math.max(1, Number(origHeight || size));
+  return {
+    ImgLogArea: Math.log1p(w * h),
+    ImgAspectRatio: Math.min(4.0, Math.max(0.25, w / h)),
+    ImgIsPortrait: h > w ? 1.0 : 0.0,
+    ImgMeanLuma: meanLuma,
+    ImgStdLuma: stdLuma,
+    ImgLaplacianVarLog: Math.log1p(lapVar * 10000.0),
+    ImgCenterSharpRatio: centerRatio,
+    ImgMeanSat: meanSat,
+  };
+}
+
+export function predictModelBFromVector(xVec, modelB) {
+  let score = 0.0;
+  for (let t = 0; t < modelB.trees.length; t++) {
+    score += evalPrunedTree(modelB.trees[t], xVec);
   }
   const [lo, hi] = modelB.clip;
-  const clipped = Math.min(hi, Math.max(lo, score));
+  return Math.min(hi, Math.max(lo, score));
+}
 
-  // Assisted self-assessment recommendations (model-estimated associations only)
+export function predictModelB(flagVec, pixelFeatures, modelB) {
+  const px = pixelFeatures || DEFAULT_PIXEL_FEATURES;
+  const pxVec = modelB.pixel_features.map((k) => Number(px[k] ?? DEFAULT_PIXEL_FEATURES[k] ?? 0.0));
+  const fullVec = [...flagVec.map((v) => (v ? 1.0 : 0.0)), ...pxVec];
+  const score = predictModelBFromVector(fullVec, modelB);
+
   const recommendations = [];
-  for (let i = 0; i < flagVec.length; i++) {
+  // Real Pixel-CV diagnostics (when a photo is analyzed)
+  if (pixelFeatures) {
+    if (px.ImgLaplacianVarLog < 2.2) {
+      recommendations.push({
+        flag: "Pixel Sharpness",
+        action: "Photo appears blurry (low Laplacian sharpness) — retake in brighter light with steady focus",
+        estimatedDelta: 2.5,
+      });
+    }
+    if (px.ImgMeanLuma < 0.30) {
+      recommendations.push({
+        flag: "Exposure",
+        action: "Photo is underexposed/dark — move near natural daylight so pet's face is clearly lit",
+        estimatedDelta: 1.8,
+      });
+    } else if (px.ImgMeanLuma > 0.80) {
+      recommendations.push({
+        flag: "Exposure",
+        action: "Photo is overexposed — avoid harsh direct flash or bright backlight",
+        estimatedDelta: 1.4,
+      });
+    }
+    if (px.ImgCenterSharpRatio < 0.85) {
+      recommendations.push({
+        flag: "Center Framing",
+        action: "Background is sharper than center subject — center the pet's face and tap to focus",
+        estimatedDelta: 1.6,
+      });
+    }
+  }
+
+  // Directional composition flag suggestions from validated Ridge coefficients
+  const coefs = modelB.directional_ridge_coefs || [];
+  for (let i = 0; i < modelB.flag_order.length; i++) {
     const name = modelB.flag_order[i];
-    const coef = modelB.coefficients[i];
+    const coef = Number(coefs[i] ?? 0);
     const isOn = Number(flagVec[i]) === 1;
-    if (!isOn && coef > 0.2) {
+    if (!isOn && coef > 0.15) {
       recommendations.push({
         flag: name,
         action: `Include / improve "${name}"`,
         estimatedDelta: Number(coef.toFixed(2)),
       });
-    } else if (isOn && coef < -0.2) {
+    } else if (isOn && coef < -0.15) {
       recommendations.push({
         flag: name,
         action: `Reduce / avoid "${name}"`,
@@ -220,6 +461,7 @@ export function predictModelBFromFlags(flagVec, modelB) {
       });
     }
   }
+
   recommendations.sort((a, b) => b.estimatedDelta - a.estimatedDelta);
-  return { score: clipped, topRecommendations: recommendations.slice(0, 3) };
+  return { score, topRecommendations: recommendations.slice(0, 3), pixelFeatures: px };
 }

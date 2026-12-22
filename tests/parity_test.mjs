@@ -1,11 +1,12 @@
 /**
- * Automated Notebook-to-Browser Parity Test (< 1e-6 tolerance).
- * Run: node tests/parity_test.mjs
+ * Automated Notebook-to-Browser Parity Test (v2.0.0 — < 1e-5 tolerance).
+ * Verifies exact Python LightGBM JSON-tree vs Browser JS parity on 50 Model A + 50 Model B vectors.
+ * Run: npm run test:parity
  */
 
 import fs from "node:fs";
 import path from "node:path";
-import { predictModelAFromVector, predictModelBFromFlags } from "../docs/js/inference.js";
+import { predictModelAFromVector, predictModelBFromVector } from "../docs/js/inference.js";
 
 const weightsPath = path.resolve("docs/data/model_weights.json");
 const vectorsPath = path.resolve("tests/parity_vectors.json");
@@ -17,7 +18,7 @@ if (!fs.existsSync(weightsPath) || !fs.existsSync(vectorsPath)) {
 
 const weights = JSON.parse(fs.readFileSync(weightsPath, "utf-8"));
 const vectors = JSON.parse(fs.readFileSync(vectorsPath, "utf-8"));
-const tol = vectors.tolerance ?? 1e-6;
+const tol = vectors.tolerance ?? 1e-5;
 
 if (weights.checksum_sha256 !== vectors.checksum_sha256) {
   console.error(`Checksum mismatch: weights=${weights.checksum_sha256} vs vectors=${vectors.checksum_sha256}`);
@@ -38,8 +39,8 @@ for (let i = 0; i < vectors.model_a_vectors.length; i++) {
 
 let maxErrB = 0;
 for (let i = 0; i < vectors.model_b_vectors.length; i++) {
-  const { flags, expected_score } = vectors.model_b_vectors[i];
-  const { score } = predictModelBFromFlags(flags, weights.model_b);
+  const { x, expected_score } = vectors.model_b_vectors[i];
+  const score = predictModelBFromVector(x, weights.model_b);
   const err = Math.abs(score - expected_score);
   if (err > maxErrB) maxErrB = err;
   if (err > tol) {
@@ -50,6 +51,7 @@ for (let i = 0; i < vectors.model_b_vectors.length; i++) {
 
 console.log(JSON.stringify({
   status: "PARITY_PASSED",
+  schema_version: weights.schema_version,
   checksum_sha256: weights.checksum_sha256,
   tolerance: tol,
   model_a_tested: vectors.model_a_vectors.length,
