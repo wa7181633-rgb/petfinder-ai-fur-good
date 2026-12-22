@@ -209,6 +209,40 @@
       text-align: center;
     }
     code { background: #efece6; padding: 2px 5px; border-radius: 4px; font-size: 0.82rem; }
+    input.input-invalid { border-color: var(--red); background: var(--red-soft); }
+    .alert-box {
+      display: none;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      margin-top: 10px;
+    }
+    .alert-box.error {
+      display: block;
+      background: var(--red-soft);
+      border-left: 4px solid var(--red);
+      color: var(--red);
+    }
+    .alert-box.warn {
+      display: block;
+      background: var(--amber-soft);
+      border-left: 4px solid var(--amber);
+      color: #8a3b1b;
+    }
+    .alert-box ul { margin: 4px 0 0; padding-left: 18px; }
+    .driver-list { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; flex-direction: column; gap: 6px; }
+    .driver-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 0.83rem;
+    }
+    .driver-pos { color: var(--red); font-weight: 700; }
+    .driver-neg { color: var(--green); font-weight: 700; }
   </style>
 </head>
 <body>
@@ -309,6 +343,8 @@
             <button type="button" class="btn" id="btnScoreA">Compute Risk &amp; Sponsorship Priority</button>
             <button type="button" class="btn secondary" id="btnCheckDup">Run Client-Side Listing Hash Check</button>
           </div>
+          <div id="intakeErrorBox" class="alert-box" role="alert" aria-live="assertive"></div>
+          <div id="intakeWarnBox" class="alert-box" role="status" aria-live="polite"></div>
           <p id="dupStatus" class="small" style="margin-top:8px;"></p>
         </div>
 
@@ -321,6 +357,9 @@
             <div class="kpi-val" id="outProbA">--%</div>
             <span id="outTierA" class="badge std">Calculating...</span>
           </div>
+
+          <h3>Top Live Risk Drivers (Model A Attribution)</h3>
+          <ul id="outDriversA" class="driver-list"></ul>
 
           <h3>Fundraising Action Recommendation</h3>
           <p id="outActionA" class="small"></p>
@@ -463,7 +502,7 @@
   </footer>
 
   <script type="module">
-    import { buildModelAVector, predictModelAFromVector, predictModelBFromFlags } from "./js/inference.js";
+    import { validateIntake, buildModelAVector, predictModelAFromVector, predictModelBFromFlags } from "./js/inference.js";
 
     let WEIGHTS = null;
     const seenHashes = new Set();
@@ -485,33 +524,103 @@
       });
     });
 
-    function readIntake() {
+    const FIELD_IDS = {
+      age: "f_age",
+      quantity: "f_qty",
+      fee: "f_fee",
+      photoAmt: "f_photos",
+      videoAmt: "f_videos",
+    };
+
+    function readRawIntake() {
       return {
-        name: document.getElementById("f_name").value.trim() || "Shelter Pet (Demo)",
-        type: Number(document.getElementById("f_type").value),
-        age: Number(document.getElementById("f_age").value),
-        gender: Number(document.getElementById("f_gender").value),
-        maturitySize: Number(document.getElementById("f_size").value),
-        furLength: Number(document.getElementById("f_fur").value),
-        vaccinated: Number(document.getElementById("f_vax").value),
-        dewormed: Number(document.getElementById("f_deworm").value),
-        sterilized: Number(document.getElementById("f_steril").value),
-        health: Number(document.getElementById("f_health").value),
-        quantity: Number(document.getElementById("f_qty").value),
-        fee: Number(document.getElementById("f_fee").value),
-        photoAmt: Number(document.getElementById("f_photos").value),
-        videoAmt: Number(document.getElementById("f_videos").value),
+        name: document.getElementById("f_name").value,
+        type: document.getElementById("f_type").value,
+        age: document.getElementById("f_age").value,
+        gender: document.getElementById("f_gender").value,
+        maturitySize: document.getElementById("f_size").value,
+        furLength: document.getElementById("f_fur").value,
+        vaccinated: document.getElementById("f_vax").value,
+        dewormed: document.getElementById("f_deworm").value,
+        sterilized: document.getElementById("f_steril").value,
+        health: document.getElementById("f_health").value,
+        quantity: document.getElementById("f_qty").value,
+        fee: document.getElementById("f_fee").value,
+        photoAmt: document.getElementById("f_photos").value,
+        videoAmt: document.getElementById("f_videos").value,
         state: document.getElementById("f_state").value,
         breed1: document.getElementById("f_breed").value,
         description: document.getElementById("f_desc").value
       };
     }
 
-    let lastResultA = { prob: 0.45, tier: "High Urgency" };
+    function renderValidationFeedback(validation) {
+      Object.entries(FIELD_IDS).forEach(([key, id]) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle("input-invalid", Boolean(validation.fieldErrors[key]));
+      });
+
+      const errBox = document.getElementById("intakeErrorBox");
+      errBox.innerHTML = "";
+      if (!validation.ok) {
+        errBox.className = "alert-box error";
+        const strong = document.createElement("strong");
+        strong.textContent = "Input Guardrail Blocked Invalid Profile — Fix Before Scoring:";
+        const ul = document.createElement("ul");
+        validation.errors.forEach((msg) => {
+          const li = document.createElement("li");
+          li.textContent = msg;
+          ul.appendChild(li);
+        });
+        errBox.appendChild(strong);
+        errBox.appendChild(ul);
+      } else {
+        errBox.className = "alert-box";
+      }
+
+      const warnBox = document.getElementById("intakeWarnBox");
+      warnBox.innerHTML = "";
+      if (validation.ok && validation.warnings.length) {
+        warnBox.className = "alert-box warn";
+        const strong = document.createElement("strong");
+        strong.textContent = "Advisory Guardrail:";
+        const ul = document.createElement("ul");
+        validation.warnings.forEach((msg) => {
+          const li = document.createElement("li");
+          li.textContent = msg;
+          ul.appendChild(li);
+        });
+        warnBox.appendChild(strong);
+        warnBox.appendChild(ul);
+      } else {
+        warnBox.className = "alert-box";
+      }
+    }
+
+    let lastValidIntake = null;
+    let lastResultA = { prob: 0.45, tier: "High Urgency", topDrivers: [] };
+
+    function readValidatedIntake() {
+      const validation = validateIntake(readRawIntake());
+      renderValidationFeedback(validation);
+      if (validation.ok) lastValidIntake = validation.sanitized;
+      return validation;
+    }
 
     function scoreModelA() {
       if (!WEIGHTS) return;
-      const intake = readIntake();
+      const validation = readValidatedIntake();
+      if (!validation.ok) {
+        document.getElementById("outProbA").textContent = "Invalid Input";
+        const badge = document.getElementById("outTierA");
+        badge.textContent = "Validation Required";
+        badge.className = "badge high";
+        document.getElementById("outDriversA").innerHTML = "";
+        document.getElementById("outActionA").textContent = "Fix the highlighted out-of-range fields above to compute a valid risk score and update the PawCard.";
+        return;
+      }
+
+      const intake = validation.sanitized;
       const vec = buildModelAVector(intake, WEIGHTS.model_a);
       const res = predictModelAFromVector(vec, WEIGHTS.model_a);
       lastResultA = res;
@@ -519,6 +628,22 @@
       const badge = document.getElementById("outTierA");
       badge.textContent = res.tier;
       badge.className = "badge " + (res.tier === "High Urgency" ? "high" : res.tier === "Medium Urgency" ? "med" : "std");
+
+      const driversUl = document.getElementById("outDriversA");
+      driversUl.innerHTML = "";
+      (res.topDrivers || []).forEach((d) => {
+        const li = document.createElement("li");
+        li.className = "driver-item";
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = d.label;
+        const valSpan = document.createElement("span");
+        const isPos = d.contribution >= 0;
+        valSpan.className = isPos ? "driver-pos" : "driver-neg";
+        valSpan.textContent = `${isPos ? "+" : ""}${d.contribution.toFixed(2)} logit (${isPos ? "higher risk" : "lower risk"})`;
+        li.appendChild(nameSpan);
+        li.appendChild(valSpan);
+        driversUl.appendChild(li);
+      });
 
       const actionEl = document.getElementById("outActionA");
       if (res.tier === "High Urgency") {
@@ -558,7 +683,9 @@
     document.getElementById("btnScoreA").addEventListener("click", scoreModelA);
 
     document.getElementById("btnCheckDup").addEventListener("click", async () => {
-      const intake = readIntake();
+      const validation = readValidatedIntake();
+      if (!validation.ok) return;
+      const intake = validation.sanitized;
       const canonical = JSON.stringify({ t: intake.type, a: intake.age, g: intake.gender, b: intake.breed1, d: intake.description.toLowerCase().trim() });
       const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
       const hex = Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
@@ -626,9 +753,42 @@
       img.src = url;
     });
 
-    // Tab 3: PawCard Canvas + Demo Checkout
+    // Tab 3: PawCard Canvas + Demo Checkout (Auto-sized badge, word-wrap ellipsis, XSS-safe)
+    function wrapCanvasLines(ctx, text, maxWidth, maxLines) {
+      const words = String(text || "Seeking a loving home and basic veterinary care.").trim().split(/\s+/);
+      const lines = [];
+      let current = "";
+      for (let i = 0; i < words.length; i++) {
+        const testLine = current ? `${current} ${words[i]}` : words[i];
+        if (ctx.measureText(testLine).width <= maxWidth) {
+          current = testLine;
+        } else {
+          if (current) lines.push(current);
+          current = words[i];
+          if (lines.length === maxLines - 1) {
+            const rest = [current, ...words.slice(i + 1)].join(" ");
+            let truncated = rest;
+            while (truncated.length > 3 && ctx.measureText(`${truncated}...`).width > maxWidth) {
+              truncated = truncated.slice(0, -1).trimEnd();
+            }
+            lines.push(truncated === rest ? rest : `${truncated}...`);
+            return lines;
+          }
+        }
+      }
+      if (current) lines.push(current);
+      return lines.slice(0, maxLines);
+    }
+
+    function generateDemoReceiptId() {
+      const bytes = new Uint8Array(4);
+      crypto.getRandomValues(bytes);
+      return "DEMO-" + Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+    }
+
     function renderPawCard() {
-      const intake = readIntake();
+      const validation = validateIntake(readRawIntake());
+      const intake = validation.ok ? validation.sanitized : (lastValidIntake || validation.sanitized);
       const canvas = document.getElementById("pawCanvas");
       const ctx = canvas.getContext("2d");
       ctx.fillStyle = "#0f4c5c";
@@ -637,32 +797,44 @@
       ctx.fillRect(20, 20, 560, 320);
 
       ctx.fillStyle = "#0f4c5c";
-      ctx.font = "bold 26px sans-serif";
-      ctx.fillText("PAWFUND STUDIO · RESCUE CARD", 40, 65);
+      ctx.font = "bold 25px sans-serif";
+      ctx.fillText("PAWFUND STUDIO · RESCUE CARD", 40, 62);
 
-      ctx.fillStyle = "#d96b43";
-      ctx.fillRect(40, 82, 230, 30);
-      ctx.fillStyle = "#ffffff";
+      // Auto-measured, tier-colored urgency pill (prevents right-edge text clipping)
+      const badgeText = `${lastResultA.tier.toUpperCase()} (${(lastResultA.prob * 100).toFixed(1)}% RISK)`;
       ctx.font = "bold 14px sans-serif";
-      ctx.fillText(`${lastResultA.tier.toUpperCase()} (${(lastResultA.prob * 100).toFixed(1)}% RISK)`, 52, 102);
+      const badgeWidth = Math.min(520, Math.max(220, Math.ceil(ctx.measureText(badgeText).width) + 28));
+      const badgeColor = lastResultA.tier === "High Urgency" ? "#b42318" : lastResultA.tier === "Medium Urgency" ? "#d96b43" : "#1b7a58";
+      ctx.fillStyle = badgeColor;
+      ctx.fillRect(40, 78, badgeWidth, 30);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(badgeText, 54, 98);
 
       ctx.fillStyle = "#1a2328";
-      ctx.font = "bold 28px sans-serif";
-      ctx.fillText(intake.name.slice(0, 26), 40, 155);
+      ctx.font = "bold 26px sans-serif";
+      const nameLines = wrapCanvasLines(ctx, intake.name, 520, 1);
+      ctx.fillText(nameLines[0] || "Shelter Pet (Demo)", 40, 146);
 
       ctx.fillStyle = "#526068";
-      ctx.font = "16px sans-serif";
+      ctx.font = "15px sans-serif";
       const species = intake.type === 2 ? "Cat" : "Dog";
-      ctx.fillText(`${species} · Age: ${intake.age} mo · Vaccinated: ${intake.vaccinated === 1 ? "Yes" : "Needs Care"}`, 40, 188);
-      ctx.fillText(intake.description.slice(0, 62), 40, 222);
+      ctx.fillText(`${species} · Age: ${intake.age} mo · Vaccinated: ${intake.vaccinated === 1 ? "Yes" : "Needs Care"} · Photos: ${intake.photoAmt}`, 40, 176);
 
+      ctx.fillStyle = "#334148";
+      ctx.font = "14px sans-serif";
+      const descLines = wrapCanvasLines(ctx, intake.description, 520, 2);
+      descLines.forEach((line, idx) => {
+        ctx.fillText(line, 40, 204 + idx * 20);
+      });
+
+      const checksum = WEIGHTS?.checksum_sha256 || "14051f2f9635f367";
       ctx.fillStyle = "#e6f1f4";
-      ctx.fillRect(40, 250, 520, 65);
+      ctx.fillRect(40, 254, 520, 64);
       ctx.fillStyle = "#0f4c5c";
       ctx.font = "bold 15px sans-serif";
-      ctx.fillText("Sponsor Micro-Care (RM10–RM50) · 100% Digital Fundraising", 56, 278);
+      ctx.fillText("Sponsor Micro-Care (RM10–RM50) · 100% Digital Fundraising", 56, 281);
       ctx.font = "13px sans-serif";
-      ctx.fillText("DEMO PROTOTYPE (NO CHARGE) · Model SHA-256: 14051f2f9635f367", 56, 300);
+      ctx.fillText(`DEMO PROTOTYPE (NO CHARGE) · Model SHA-256: ${checksum}`, 56, 303);
     }
 
     document.getElementById("btnRenderCard").addEventListener("click", renderPawCard);
@@ -674,7 +846,8 @@
       a.click();
     });
     document.getElementById("btnDownloadTracker").addEventListener("click", () => {
-      const intake = readIntake();
+      const validation = validateIntake(readRawIntake());
+      const intake = validation.ok ? validation.sanitized : (lastValidIntake || validation.sanitized);
       const txt = `PAWFUND STUDIO — DIGITAL PET CARE & VACCINATION TRACKER (DEMO)\nPet: ${intake.name}\nSpecies: ${intake.type === 2 ? "Cat" : "Dog"}\nAge (months): ${intake.age}\nVaccinated: ${intake.vaccinated === 1 ? "Yes" : "Pending"}\nDewormed: ${intake.dewormed === 1 ? "Yes" : "Pending"}\nSterilized: ${intake.sterilized === 1 ? "Yes" : "Pending"}\nModel Urgency Tier: ${lastResultA.tier} (${(lastResultA.prob * 100).toFixed(1)}%)\nNote: Purely digital fundraising deliverable (MIT License).\n`;
       const blob = new Blob([txt], { type: "text/plain" });
       const a = document.createElement("a");
@@ -685,11 +858,35 @@
 
     document.getElementById("btnDemoDonate").addEventListener("click", () => {
       const tier = document.getElementById("demoTier").value;
-      const intake = readIntake();
+      const validation = validateIntake(readRawIntake());
+      const intake = validation.ok ? validation.sanitized : (lastValidIntake || validation.sanitized);
       const receipt = document.getElementById("demoReceipt");
-      const id = "DEMO-" + Math.random().toString(36).slice(2, 8).toUpperCase();
+      const id = generateDemoReceiptId();
       receipt.style.display = "block";
-      receipt.innerHTML = `<strong>DEMO RECEIPT (NO CHARGE PROCESSED)</strong><br/>Receipt ID: <code>${id}</code><br/>Pet: ${intake.name} (${lastResultA.tier})<br/>Selected Tier: ${tier}<br/>Beneficiary Status: <em>Demo / Unverified Shelter (Tier 0)</em> — In production, funds route directly from Stripe/FPX to KYC-verified PetFinder.my shelters.`;
+      receipt.textContent = "";
+
+      const appendLine = (label, value, isCode = false) => {
+        const div = document.createElement("div");
+        if (label) {
+          const b = document.createElement("strong");
+          b.textContent = label;
+          div.appendChild(b);
+        }
+        if (isCode) {
+          const code = document.createElement("code");
+          code.textContent = value;
+          div.appendChild(code);
+        } else {
+          div.appendChild(document.createTextNode(value));
+        }
+        receipt.appendChild(div);
+      };
+
+      appendLine("DEMO RECEIPT (NO CHARGE PROCESSED)", "");
+      appendLine("Receipt ID: ", id, true);
+      appendLine("Pet: ", `${intake.name} (${lastResultA.tier})`);
+      appendLine("Selected Tier: ", tier);
+      appendLine("Beneficiary Status: ", "Demo / Unverified Shelter (Tier 0) — In production, funds route directly from Stripe/FPX to KYC-verified PetFinder.my shelters.");
     });
 
     // Tab 4: Unit Economics Calculator (Corrected Stripe 2.9% + $0.30 math)

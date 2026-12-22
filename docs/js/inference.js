@@ -4,6 +4,97 @@
  * (`pawfund-studio-ml-engine`). Verified by `tests/parity_test.mjs` (< 1e-6 diff).
  */
 
+export const INTAKE_LIMITS = Object.freeze({
+  age: { min: 0, max: 240, integer: false, label: "Age (Months)" },
+  quantity: { min: 1, max: 20, integer: true, label: "Quantity" },
+  fee: { min: 0, max: 2000, integer: false, label: "Adoption Fee (RM)" },
+  photoAmt: { min: 0, max: 30, integer: true, label: "Photos Uploaded" },
+  videoAmt: { min: 0, max: 10, integer: true, label: "Videos Uploaded" },
+});
+
+export function sanitizeText(value, maxLen = 2000) {
+  return String(value ?? "")
+    .replace(/[<>]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+/**
+ * Strict client-side input guardrail (Gate G4).
+ * Rejects negative, NaN, non-integer (where required), or out-of-range values
+ * instead of silently computing or rendering corrupt profiles (e.g. "Age: -5 mo").
+ */
+export function validateIntake(raw) {
+  const errors = [];
+  const warnings = [];
+  const fieldErrors = {};
+
+  const rawName = sanitizeText(raw?.name, 40);
+  if (!rawName) {
+    warnings.push('Pet Name is empty — using fallback label "Shelter Pet (Demo)" on PawCard.');
+  }
+
+  const parsedNums = {};
+  for (const [key, rule] of Object.entries(INTAKE_LIMITS)) {
+    const rawVal = raw?.[key];
+    const isBlank = rawVal === "" || rawVal === null || rawVal === undefined;
+    const num = Number(rawVal);
+    if (isBlank || !Number.isFinite(num)) {
+      const msg = `${rule.label} must be a valid number between ${rule.min} and ${rule.max}.`;
+      errors.push(msg);
+      fieldErrors[key] = msg;
+      continue;
+    }
+    if (rule.integer && !Number.isInteger(num)) {
+      const msg = `${rule.label} must be a whole number (${rule.min}–${rule.max}).`;
+      errors.push(msg);
+      fieldErrors[key] = msg;
+      continue;
+    }
+    if (num < rule.min || num > rule.max) {
+      const msg = `${rule.label} (${num}) is out of range — enter a value between ${rule.min} and ${rule.max}.`;
+      errors.push(msg);
+      fieldErrors[key] = msg;
+      continue;
+    }
+    parsedNums[key] = num;
+  }
+
+  const description = sanitizeText(raw?.description, 2000);
+  if (description.length < 10) {
+    warnings.push("Short or empty description (< 10 chars) reduces donor context and increases risk.");
+  }
+
+  const sanitized = {
+    name: rawName || "Shelter Pet (Demo)",
+    type: Number(raw?.type) === 2 ? 2 : 1,
+    age: parsedNums.age ?? 0,
+    gender: [1, 2, 3].includes(Number(raw?.gender)) ? Number(raw.gender) : 1,
+    maturitySize: Math.min(4, Math.max(1, Number(raw?.maturitySize ?? 2) || 2)),
+    furLength: Math.min(3, Math.max(1, Number(raw?.furLength ?? 2) || 2)),
+    vaccinated: Number(raw?.vaccinated) === 1 ? 1 : 2,
+    dewormed: Number(raw?.dewormed) === 1 ? 1 : 2,
+    sterilized: Number(raw?.sterilized) === 1 ? 1 : 2,
+    health: [1, 2, 3].includes(Number(raw?.health)) ? Number(raw.health) : 1,
+    quantity: parsedNums.quantity ?? 1,
+    fee: parsedNums.fee ?? 0,
+    photoAmt: parsedNums.photoAmt ?? 0,
+    videoAmt: parsedNums.videoAmt ?? 0,
+    state: String(raw?.state ?? "other"),
+    breed1: String(raw?.breed1 ?? "other"),
+    description,
+  };
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    warnings,
+    fieldErrors,
+    sanitized,
+  };
+}
+
 export function buildModelAVector(input, modelA) {
   const age = Math.min(240, Math.max(0, Number(input.age ?? 0)));
   const fee = Math.min(2000, Math.max(0, Number(input.fee ?? 0)));
@@ -46,19 +137,59 @@ export function buildModelAVector(input, modelA) {
   return modelA.feature_order.map((f) => Number(map[f] ?? 0.0));
 }
 
+const FEATURE_LABELS = Object.freeze({
+  IsCat: "Species (Cat)",
+  AgeLog: "Pet Age",
+  IsSenior: "Senior Age (≥60 mo)",
+  IsBaby: "Young Kitten/Puppy (≤3 mo)",
+  GenderMale: "Male Gender",
+  GenderFemale: "Female Gender",
+  MaturitySize: "Adult Size",
+  FurLength: "Fur Length",
+  VaccinatedYes: "Vaccinated",
+  DewormedYes: "Dewormed",
+  SterilizedYes: "Sterilized",
+  HealthInjury: "Health / Injury Status",
+  QuantityLog: "Litter / Group Quantity",
+  FeeLog: "Adoption Fee",
+  FeeZero: "Zero Adoption Fee",
+  PhotoAmtLog: "Number of Photos",
+  NoPhoto: "Zero Photos Uploaded",
+  HasVideo: "Video Uploaded",
+  DescLenLog: "Description Detail",
+  HasDesc: "Has Description",
+});
+
 export function predictModelAFromVector(xVec, modelA) {
   let z = modelA.intercept;
+  const contributions = [];
   for (let i = 0; i < xVec.length; i++) {
     const std = modelA.std[i] === 0 ? 1.0 : modelA.std[i];
     const scaled = (xVec[i] - modelA.mean[i]) / std;
-    z += scaled * modelA.coefficients[i];
+    const contrib = scaled * modelA.coefficients[i];
+    z += contrib;
+    const fname = modelA.feature_order[i];
+    contributions.push({
+      feature: fname,
+      label: FEATURE_LABELS[fname] || fname.replace("_", " "),
+      contribution: contrib,
+    });
   }
   const calibratedLogit = modelA.calibration.a * z + modelA.calibration.b;
   const prob = 1.0 / (1.0 + Math.exp(-calibratedLogit));
   let tier = "Standard";
   if (prob >= modelA.tiers.high) tier = "High Urgency";
   else if (prob >= modelA.tiers.medium) tier = "Medium Urgency";
-  return { prob, tier, rawLogit: z };
+
+  contributions.sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution));
+  const topDrivers = contributions.slice(0, 4).map((d) => ({
+    feature: d.feature,
+    label: d.label,
+    contribution: Number(d.contribution.toFixed(4)),
+    direction: d.contribution >= 0 ? "increases_risk" : "reduces_risk",
+  }));
+
+  return { prob, tier, rawLogit: z, topDrivers };
 }
 
 export function predictModelBFromFlags(flagVec, modelB) {
